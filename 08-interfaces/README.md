@@ -335,7 +335,7 @@ Done when: **0 failures, 0 skipped.** Now run `mvn test`: every chapter so far s
 ## Exercises
 
 1. **Threaded search with `stop`.** Run `think()` on a worker `Thread`, make `stopped` a `volatile boolean` (or `AtomicBoolean`), and have the input loop set it when `stop` arrives.
-2. **UCI options.** Support `setoption name Hash value 64` (you'll want this after Chapter 9's transposition table). Advertise it in the `uci` reply with `option name Hash type spin default 16 min 1 max 1024`.
+2. **UCI options.** Support `setoption name Hash value 64` (you'll want this after Chapter 9's transposition table). Advertise it in the `uci` reply with `option name Hash type spin default 16 min 1 max 1024`. With Chapter 9's table at 21 bytes per entry, 64 MB holds about 3.2 million entries; round *down* to a power of two (2,097,152) so the slot mask still works, which means `TT_SIZE` becomes a field set at runtime instead of a constant.
 3. **Standard notation.** Make console mode accept moves like `Nf3`, `exd5` or `O-O`. Hint: generate legal moves, convert each to SAN, and compare. Disambiguation (`Nbd2`) is the fiddly part.
 
 ## Further reading

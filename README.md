@@ -54,7 +54,7 @@ For each chapter:
 | 6 | [Minimax & alpha-beta](06-search-basics/README.md) | `mvn test -Dgroups=ch06` | 5 / 5 |
 | 7 | [Quiescence, move ordering, iterative deepening](07-search-improvements/README.md) | `mvn test -Dgroups=ch07` | 7 / 5 |
 | 8 | [Console play & the UCI protocol](08-interfaces/README.md) | `mvn test -Dgroups=ch08` | 5 / 5 |
-| 9 | [Hashing, transposition tables, pruning](09-next-steps/README.md) | `mvn test -Dgroups=ch09` | 4 / 4 |
+| 9 | [Hashing, transposition tables, pruning](09-next-steps/README.md) | `mvn test -Dgroups=ch09` | 8 / 4 |
 
 Some TODOs are *additions* rather than separate tests: extra perft positions, extra symmetry positions, an extra mate puzzle. Each chapter's README lists them.
 

@@ -1,4 +1,5 @@
-// Chapter 9 tests: Zobrist hashing, repetition detection, transposition table.
+// Chapter 9 tests: Zobrist hashing, repetition detection, transposition table,
+// and checks that the table and pruning never change what the search reports.
 //
 // Tests marked TODO are yours to write. Remove the abort(...) line once done.
 //
@@ -11,12 +12,19 @@ import chess.Position;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import static chess.Chess.*;
 import static chess.Constants.*;
@@ -110,6 +118,74 @@ class HashingTest {
         try (CaptureStdout capture = new CaptureStdout()) {
             engine.think(root, 60_000, 4, List.of(computeHash(afterKg8)));
             assertTrue(capture.getOutput().contains("score cp 0"), capture.getOutput());
+        }
+    }
+
+    // ---------- The table and pruning must not change the truth ----------
+    //
+    // A transposition table, null-move pruning and late move reductions make the
+    // search faster. They must never make it report a mate that isn't there, or
+    // hide one that is. These tests catch two classic Chapter 9 bugs that every
+    // other test in the series misses:
+    //
+    //   - using a stored TT_LOWER / TT_UPPER bound as if it were an exact score
+    //     (the probe must check ttFlag[slot]), and
+    //   - trying a null move while in check (the `!check` condition).
+    //
+    // All the mate facts below were proven by exhaustive search. They hold at
+    // every stage of this chapter, so these tests should stay green as you add
+    // each feature. If one goes red, the feature you just added is the suspect.
+
+    /** Runs a fixed-depth search with a fresh Engine and returns its info output. */
+    private static String searchOutput(String fen, int depth) {
+        try (CaptureStdout capture = new CaptureStdout()) {
+            new Engine().think(fromFen(fen), 60_000, depth);
+            return capture.getOutput();
+        }
+    }
+
+    /** Every "score mate N" with N > 0 (a mate for the side to move) found in the output. */
+    private static List<Integer> matesClaimed(String output) {
+        List<Integer> mates = new ArrayList<>();
+        Matcher m = Pattern.compile("score mate (\\d+)").matcher(output);
+        while (m.find()) mates.add(Integer.parseInt(m.group(1)));
+        return mates;
+    }
+
+    // Forced mates of a known length. In both, the defender is in check along the
+    // mating lines, so a null move tried "in check" lets it pretend to pass and
+    // escape, and the mate disappears.
+    static Stream<Arguments> provenMates() {
+        return Stream.of(
+                Arguments.of("7Q/1k6/5Q2/8/8/6K1/5P2/1q6 w - - 0 63", 3),                          // mate in 3, not 2
+                Arguments.of("3r1k1r/pp2Nppp/5q2/1PQ2N2/8/P1p5/2P3PP/4R1K1 w - - 0 31", 4)          // mate in 4, not 3
+        );
+    }
+
+    @ParameterizedTest(name = "mate in {1}")
+    @MethodSource("provenMates")
+    void findsAProvenMateAtItsTrueDistance(String fen, int mateIn) {
+        String output = searchOutput(fen, 5);
+        assertTrue(output.contains("score mate " + mateIn), output);
+        for (int n : matesClaimed(output)) {
+            assertEquals(mateIn, n, () -> "claimed a mate in " + n + ", but it is a mate in " + mateIn + ":\n" + output);
+        }
+    }
+
+    // White is better in both positions, but has no mate in 1 or 2. A table that
+    // returns bounds as exact scores "finds" one anyway. The first assertion uses
+    // Chapter 6's alphaBeta, which has no table and no pruning, as the referee:
+    // a depth-4 search sees every mate that ends within 2 of our moves.
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "4k3/6p1/6P1/1p1Q3P/8/8/2P2P1K/1q6 w - - 1 53",
+            "3r2k1/6p1/6Qp/2p5/P2p2N1/2q5/7P/4rRK1 w - - 0 40"
+    })
+    void neverReportsAMateThatIsNotThere(String fen) {
+        assertTrue(alphaBeta(fromFen(fen), 4, -INF, INF, 0) < MATE - MAX_PLY, "exact search: no mate in 2 here");
+        String output = searchOutput(fen, 5);
+        for (int n : matesClaimed(output)) {
+            assertTrue(n > 2, () -> "claimed a mate in " + n + " that does not exist:\n" + output);
         }
     }
 

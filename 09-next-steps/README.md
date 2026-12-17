@@ -121,58 +121,87 @@ Different move orders often reach the same position. For example, `1.Nf3 Nf6 2.N
 
 ### What to store
 
-```java
-private static final int TT_EXACT = 0, TT_LOWER = 1, TT_UPPER = 2;
+Each entry needs five things: the full hash (to tell apart two positions that land in the same slot), the depth searched, the score, what kind of score it is (see below), and the best move found.
 
-private static class TTEntry {
-    long key = 0;         // full hash, to detect collisions
-    int depth = -1;       // how deep this result was searched
-    int score = 0;
-    int flag = TT_EXACT;  // what kind of score it is (see below)
-    Move best = null;     // best move found, used for move ordering
+The obvious Java design is an array of small `TTEntry` objects. Avoid it: a million objects cost about 45 MB, because every object carries a header and a reference, and creating them takes 40–60 ms every time you construct an `Engine`. Instead, keep **one array of primitives per field**. Entry number `slot` is `ttKey[slot]`, `ttDepth[slot]`, and so on:
+
+```java
+private static final int TT_SIZE = 1 << 20;                          // ~1 million entries; must be a power of two
+private static final int TT_EXACT = 1, TT_LOWER = 2, TT_UPPER = 3;   // 0 means "empty slot"
+
+private final long[] ttKey   = new long[TT_SIZE];   // full hash, to detect collisions
+private final int[]  ttDepth = new int[TT_SIZE];    // how deep this result was searched
+private final int[]  ttScore = new int[TT_SIZE];
+private final byte[] ttFlag  = new byte[TT_SIZE];   // what kind of score it is (see below)
+private final int[]  ttBest  = new int[TT_SIZE];    // best move, packed into an int; 0 = none
+```
+
+That's 21 bytes per entry, about 21 MB in all, and Java hands each array over already filled with zeros, so there is nothing to initialize and nothing can be `null`. Numbering the flags from 1 means an empty slot (flag 0) can never produce a cutoff, even in the astronomically unlikely case that a real position hashes to 0.
+
+A `Move` is three small numbers, so it packs into one `int`: 6 bits for each square, and the promotion piece above them. No real move goes from a1 to a1, so `0` can safely mean "no move":
+
+```java
+private static int packMove(Move m) {
+    return (m == null) ? 0 : m.from() | (m.to() << 6) | (m.promo() << 12);
+}
+
+private static Move unpackMove(int packed) {
+    return (packed == 0) ? null : new Move(packed & 63, (packed >>> 6) & 63, packed >>> 12);
 }
 ```
 
-Pre-allocate the table array of `1 << 20` (~1 million) entries in the `Engine` constructor so we never allocate `TTEntry` objects during search and never hit a `NullPointerException`:
+Because `Move` is a record, the unpacked move `equals()` the matching move in the move list, which is all the move ordering needs.
+
+### Clearing the table between games
+
+Entries left over from another game are harmless but useless, so a new game should start with an empty table:
 
 ```java
-private final TTEntry[] tt = new TTEntry[1 << 20];
-
-public Engine() {
-    initZobrist();
-    for (int i = 0; i < tt.length; i++) tt[i] = new TTEntry();
+public void clearTable() {
+    Arrays.fill(ttKey, 0L);
+    Arrays.fill(ttDepth, 0);
+    Arrays.fill(ttScore, 0);
+    Arrays.fill(ttFlag, (byte) 0);
+    Arrays.fill(ttBest, 0);
 }
 ```
+
+In `uciLoop()`, call it when the GUI announces a new game:
+
+```java
+} else if (command.equals("ucinewgame")) {
+    loadFen(pos, START_FEN);
+    gameHistory.clear();
+    engine.clearTable();
+```
+
+Don't clear it between moves of the same game: what the engine learned while thinking about the last move is exactly what makes the next search fast.
 
 By the end of this chapter, the `Engine` class in `Engine.java` has this structure:
 
 ```java
 public class Engine {
-    private static final int TT_EXACT = 0, TT_LOWER = 1, TT_UPPER = 2;
-
-    private static class TTEntry {
-        long key = 0;
-        int depth = -1;
-        int score = 0;
-        int flag = TT_EXACT;
-        Move best = null;
-    }
+    private static final int TT_SIZE = 1 << 20;
+    private static final int TT_EXACT = 1, TT_LOWER = 2, TT_UPPER = 3;
 
     private long startTimeNanos;
     private long timeLimitMs = 0;
     private boolean stopped = false;
     private long nodes = 0;
-    private final TTEntry[] tt = new TTEntry[1 << 20];
+    private final long[] ttKey   = new long[TT_SIZE];
+    private final int[]  ttDepth = new int[TT_SIZE];
+    private final int[]  ttScore = new int[TT_SIZE];
+    private final byte[] ttFlag  = new byte[TT_SIZE];
+    private final int[]  ttBest  = new int[TT_SIZE];
     private final List<Long> history = new ArrayList<>();
     private final Move[][] killers = new Move[MAX_PLY + 1][2];
 
     public Engine() {
         initZobrist();
-        for (int i = 0; i < tt.length; i++) tt[i] = new TTEntry();
     }
 
-    // think(...) overloads, elapsedMs(), checkTime(), isRepetition(...),
-    // orderMoves(pos, moves, ttMove, ply), quiescence(...), negamax(...)
+    // think(...) overloads, elapsedMs(), checkTime(), clearTable(), packMove(...), unpackMove(...),
+    // isRepetition(...), orderMoves(pos, moves, ttMove, ply), quiescence(...), negamax(...)
 }
 ```
 
@@ -186,7 +215,7 @@ Keep `Chess.orderMoves(pos, moves)` from Chapter 7: its test still uses it, and 
 >
 > The `orderMoves(pos, moves)` call in `quiescence` has the same problem; section 9.7 changes it to `orderMoves(pos, moves, null, ply)`.
 
-The table index is `(int) (hash & (tt.length - 1))`, the low 20 bits of the hash. That's why the size is a power of two—and in Java, masking with `tt.length - 1` guarantees a **non-negative** index, unlike `hash % tt.length` which can be negative for negative `long` hashes!
+The slot for a position is `(int) (hash & (TT_SIZE - 1))`, the low 20 bits of the hash. That's why the size is a power of two—and in Java, masking with `TT_SIZE - 1` guarantees a **non-negative** index, unlike `hash % TT_SIZE` which can be negative for negative `long` hashes!
 
 ### The three kinds of score
 
@@ -201,20 +230,22 @@ Because of alpha-beta, a search result isn't always an exact value:
 When probing, a stored result is only usable if it was searched **at least as deep** as we need now, and its bound actually settles the question:
 
 ```java
-TTEntry entry = tt[(int) (hash & (tt.length - 1))];
+int slot = (int) (hash & (TT_SIZE - 1));
 Move ttMove = null;
-if (entry.key == hash) {
-    ttMove = entry.best;                              // useful for ordering even if too shallow
-    if (ply > 0 && entry.depth >= depth) {
-        int s = scoreFromTT(entry.score, ply);
-        if (entry.flag == TT_EXACT) return s;
-        if (entry.flag == TT_LOWER && s >= beta) return beta;
-        if (entry.flag == TT_UPPER && s <= alpha) return alpha;
+if (ttKey[slot] == hash) {
+    ttMove = unpackMove(ttBest[slot]);                // useful for ordering even if too shallow
+    if (ply > 0 && ttDepth[slot] >= depth) {
+        int s = scoreFromTT(ttScore[slot], ply);
+        if (ttFlag[slot] == TT_EXACT) return s;
+        if (ttFlag[slot] == TT_LOWER && s >= beta) return beta;
+        if (ttFlag[slot] == TT_UPPER && s <= alpha) return alpha;
     }
 }
 ```
 
 We skip the cutoff at the root (`ply > 0`), because the root must always return a real move.
+
+**Check the flag every time.** Returning the stored score whenever the depth is good enough, whatever its flag, is a tempting shortcut and a disastrous one: a bound is not a score. An engine with that bug announces mates that don't exist. The test `neverReportsAMateThatIsNotThere` catches it.
 
 ### Mate scores need adjusting
 
@@ -240,18 +271,18 @@ Forgetting this is a classic bug: the engine announces mates that don't exist, o
 
 ```java
 int flag = (alpha >= beta) ? TT_LOWER : (alpha > originalAlpha ? TT_EXACT : TT_UPPER);
-entry.key = hash;
-entry.depth = depth;
-entry.score = scoreToTT(alpha, ply);
-entry.flag = flag;
-entry.best = bestMove;
+ttKey[slot] = hash;
+ttDepth[slot] = depth;
+ttScore[slot] = scoreToTT(alpha, ply);
+ttFlag[slot] = (byte) flag;
+ttBest[slot] = packMove(bestMove);
 ```
 
-`originalAlpha` is the alpha value at the start of the method. Save it before the move loop. **Never store a result if `stopped` is true**, because the score is garbage.
+`originalAlpha` is the alpha value at the start of the method. Save it before the move loop. `slot` is the one computed for the probe. **Never store a result if `stopped` is true**, because the score is garbage.
 
 ### The hash move
 
-Even when the stored depth is too shallow for a cutoff, `entry.best` is very often the best move in this position. **Search it first.** This is one of the most effective move-ordering techniques there is.
+Even when the stored depth is too shallow for a cutoff, the stored best move is very often the best move in this position. **Search it first.** This is one of the most effective move-ordering techniques there is.
 
 ## 9.4 Killer moves
 
@@ -323,7 +354,7 @@ if (!check && ply > 0 && depth >= 3 && hasNonPawnMaterial(pos, pos.side)) {
 
 The conditions matter:
 
-- **Not in check.** "Passing" while in check would be illegal.
+- **Not in check.** "Passing" while in check would be illegal: the opponent could simply take the king. Forget this condition and the engine misses mates in which the defender is in check, because the defender "passes" its way out. The test `findsAProvenMateAtItsTrueDistance` catches it.
 - **Has pieces other than pawns.** In pawn endgames, *zugzwang* is common: positions where any move makes things worse, so passing would be better than every legal move. That breaks the assumption behind this technique.
 - **`-beta, -beta + 1`** is a *null window*. We only need a yes/no answer ("is the score ≥ beta?"), and a zero-width window answers that very cheaply.
 
@@ -374,15 +405,15 @@ private int negamax(Position pos, int depth, int alpha, int beta, int ply) {
     if (stopped) return 0;
 
     // Transposition table probe
-    TTEntry entry = tt[(int) (hash & (tt.length - 1))];
+    int slot = (int) (hash & (TT_SIZE - 1));
     Move ttMove = null;
-    if (entry.key == hash) {
-        ttMove = entry.best;
-        if (ply > 0 && entry.depth >= depth) {
-            int s = scoreFromTT(entry.score, ply);
-            if (entry.flag == TT_EXACT) return s;
-            if (entry.flag == TT_LOWER && s >= beta) return beta;
-            if (entry.flag == TT_UPPER && s <= alpha) return alpha;
+    if (ttKey[slot] == hash) {
+        ttMove = unpackMove(ttBest[slot]);
+        if (ply > 0 && ttDepth[slot] >= depth) {
+            int s = scoreFromTT(ttScore[slot], ply);
+            if (ttFlag[slot] == TT_EXACT) return s;
+            if (ttFlag[slot] == TT_LOWER && s >= beta) return beta;
+            if (ttFlag[slot] == TT_UPPER && s <= alpha) return alpha;
         }
     }
 
@@ -446,11 +477,11 @@ private int negamax(Position pos, int depth, int alpha, int beta, int ply) {
     if (legal == 0) return check ? -MATE + ply : 0;
 
     int flag = (alpha >= beta) ? TT_LOWER : (alpha > originalAlpha ? TT_EXACT : TT_UPPER);
-    entry.key = hash;
-    entry.depth = depth;
-    entry.score = scoreToTT(alpha, ply);
-    entry.flag = flag;
-    entry.best = bestMove;
+    ttKey[slot] = hash;
+    ttDepth[slot] = depth;
+    ttScore[slot] = scoreToTT(alpha, ply);
+    ttFlag[slot] = (byte) flag;
+    ttBest[slot] = packMove(bestMove);
     return alpha;
 }
 ```
@@ -506,7 +537,14 @@ Modern top engines such as Stockfish replaced the hand-written evaluation with a
 mvn test -Dgroups=ch09
 ```
 
-**Given (4):** the same position gives the same hash, **transpositions give the same hash** (the whole point of hashing), no collisions among all 8,902 positions after three plies, and **repetition is scored as a draw**: in a position where Black is about to be mated, the score must become `cp 0` if the position after Black's only move already occurred in the game.
+**Given (8):** the same position gives the same hash, **transpositions give the same hash** (the whole point of hashing), no collisions among all 8,902 positions after three plies, and **repetition is scored as a draw**: in a position where Black is about to be mated, the score must become `cp 0` if the position after Black's only move already occurred in the game.
+
+Two more given tests check that the table and pruning **never change the truth**. Speed-ups may make the search faster, never wrong:
+
+- `findsAProvenMateAtItsTrueDistance` (2 positions): forced mates in 3 and in 4, proven by exhaustive search. At depth 5 the engine must report exactly `mate 3` and `mate 4`. A null move tried in check hides these mates; a table that ignores its flags reports the wrong distance.
+- `neverReportsAMateThatIsNotThere` (2 positions): White is better but has no mate in 2. The test first proves that with Chapter 6's `alphaBeta`, which has no table and no pruning, then checks that the engine doesn't claim one. A table that returns bounds as exact scores claims `mate 2` in both.
+
+Both hold at every stage of this chapter, so they should stay green as you add each feature. If one goes red, suspect the feature you just added.
 
 **Your TODOs (4):**
 
