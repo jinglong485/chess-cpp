@@ -221,7 +221,8 @@ public static void uciLoop() {
                     i++;
                     while (i < tokens.length) {
                         Move m = parseMove(pos, tokens[i++]);
-                        if (m != null) pos = makeMove(pos, m);
+                        if (m == null) break;            // illegal move: stop, don't play on from the wrong position
+                        pos = makeMove(pos, m);
                     }
                 }
             } else if (command.equals("go")) {
@@ -229,15 +230,20 @@ public static void uciLoop() {
                 int depth = MAX_PLY, movestogo = 30;
                 for (int i = 1; i < tokens.length; i++) {
                     String tok = tokens[i];
-                    if (tok.equals("wtime") && i + 1 < tokens.length)          wtime = Long.parseLong(tokens[++i]);
-                    else if (tok.equals("btime") && i + 1 < tokens.length)     btime = Long.parseLong(tokens[++i]);
-                    else if (tok.equals("winc") && i + 1 < tokens.length)      winc = Long.parseLong(tokens[++i]);
-                    else if (tok.equals("binc") && i + 1 < tokens.length)      binc = Long.parseLong(tokens[++i]);
-                    else if (tok.equals("movetime") && i + 1 < tokens.length)  movetime = Long.parseLong(tokens[++i]);
-                    else if (tok.equals("depth") && i + 1 < tokens.length)     depth = Integer.parseInt(tokens[++i]);
-                    else if (tok.equals("movestogo") && i + 1 < tokens.length) movestogo = Integer.parseInt(tokens[++i]);
+                    try {
+                        if (tok.equals("wtime") && i + 1 < tokens.length)          wtime = Long.parseLong(tokens[++i]);
+                        else if (tok.equals("btime") && i + 1 < tokens.length)     btime = Long.parseLong(tokens[++i]);
+                        else if (tok.equals("winc") && i + 1 < tokens.length)      winc = Long.parseLong(tokens[++i]);
+                        else if (tok.equals("binc") && i + 1 < tokens.length)      binc = Long.parseLong(tokens[++i]);
+                        else if (tok.equals("movetime") && i + 1 < tokens.length)  movetime = Long.parseLong(tokens[++i]);
+                        else if (tok.equals("depth") && i + 1 < tokens.length)     depth = Integer.parseInt(tokens[++i]);
+                        else if (tok.equals("movestogo") && i + 1 < tokens.length) movestogo = Integer.parseInt(tokens[++i]);
+                    } catch (NumberFormatException e) {
+                        // a malformed number: ignore it rather than crash the engine
+                    }
                 }
 
+                movestogo = Math.max(1, movestogo);              // "movestogo 0" would divide by zero
                 long myTime = (pos.side == WHITE) ? wtime : btime;
                 long myInc = (pos.side == WHITE) ? winc : binc;
                 long limit;
@@ -265,6 +271,7 @@ Notes:
 
 - **Do not close `System.in`** (don't wrap `BufferedReader(new InputStreamReader(System.in))` in a `try`-with-resources block). Closing it closes `System.in` for the whole JVM, which would break subsequent unit tests.
 - **`position` resends the whole game every time.** That's how UCI works: the GUI sends the full move list before each `go`. With copy-make, replaying even 100 moves is instantaneous.
+- **Bad input never crashes the engine.** A move in `position … moves` that isn't legal stops the replay (playing the remaining moves from the wrong position would only make things worse), and a malformed number in `go` is ignored. A GUI shouldn't send either, but an engine that dies mid-game forfeits it.
 - **`bestmove 0000`** is the UCI "null move", sent if there are no legal moves. A GUI shouldn't ask in that situation, but being defensive costs nothing.
 - **`d`** isn't part of UCI, but many engines support it for debugging, and you'll use it constantly.
 

@@ -139,6 +139,8 @@ public static int alphaBeta(Position pos, int depth, int alpha, int beta, int pl
 }
 ```
 
+> **A rules nuance:** the fifty-move check comes first because it's cheap, but in real chess a checkmate ends the game at once, so a mate delivered on the hundredth half-move still wins. This code scores that rare position as a draw. Engines usually accept this, since it almost never matters. If you want to be exact, move the check below the move loop: `if (legal == 0)` handles mate and stalemate first, and only then `if (pos.halfmove >= 100) return 0;`.
+
 This style is called **fail-hard**: the return value is always clamped inside `[alpha, beta]`. There's also *fail-soft*, which returns the true best score even when it's outside the window. That gives slightly more information but is a bit trickier. Stick with fail-hard for now.
 
 ### How much does it save?

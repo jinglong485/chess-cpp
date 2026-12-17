@@ -203,8 +203,12 @@ public static boolean loadFen(Position pos, String fen) {
     String side      = parts.length > 1 ? parts[1] : "w";
     String castling  = parts.length > 2 ? parts[2] : "-";
     String ep        = parts.length > 3 ? parts[3] : "-";
-    if (parts.length > 4) pos.halfmove = Integer.parseInt(parts[4]);
-    if (parts.length > 5) pos.fullmove = Integer.parseInt(parts[5]);
+    try {
+        if (parts.length > 4) pos.halfmove = Integer.parseInt(parts[4]);
+        if (parts.length > 5) pos.fullmove = Integer.parseInt(parts[5]);
+    } catch (NumberFormatException e) {
+        return false;                                // a clock field isn't a number
+    }
 
     int rank = 7, file = 0;
     for (int i = 0; i < placement.length(); i++) {
@@ -214,6 +218,7 @@ public static boolean loadFen(Position pos, String fen) {
             file = 0;
         } else if (Character.isDigit(c)) {
             file += c - '0';
+            if (file > 8) return false;              // too many squares in this rank
         } else {
             int type = pieceFromChar(c);
             if (type == EMPTY || !onBoard(file, rank)) return false;
@@ -240,6 +245,8 @@ Notes:
 
 - `pos.reset();` clears everything first, so loading a second FEN into the same `Position` doesn't leave old pieces behind.
 - The clock fields are optional in practice. Many tools omit them. If `parts.length <= 4`, the defaults (`0` and `1`) stay in place.
+- `Integer.parseInt` throws `NumberFormatException` on text like `"x"`. Catching it keeps the promise in the method's signature: bad input returns `false` instead of crashing the program.
+- A digit that pushes a rank past 8 squares (such as `9`, or `44` after a piece) is rejected too. Exercise 3 below finishes the job by checking each rank adds up to *exactly* 8.
 
 ## 2.7 Printing the board
 

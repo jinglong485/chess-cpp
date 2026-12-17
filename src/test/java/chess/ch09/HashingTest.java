@@ -118,11 +118,21 @@ class HashingTest {
     @Test
     void mateDistanceSurvivesTheTable() {
         // TODO (open-ended): write a test that FAILS if scoreToTT()/scoreFromTT()
-        //       don't adjust mate scores by ply. Idea: keep one Engine (so its
-        //       transposition table keeps entries between searches), search a
-        //       position with a forced mate in 3 or 4 at increasing depths, and check
-        //       that the reported "score mate N" stays correct every time.
-        //       Then break scoreToTT() on purpose and make sure your test notices.
+        //       don't adjust mate scores by ply.
+        //
+        //       The bug only shows when a position stored at one ply is looked up
+        //       at a DIFFERENT ply. Searching the same root again at increasing
+        //       depths never does that (every position comes back at the ply it was
+        //       stored at, so the error cancels out), so play the game forward:
+        //
+        //       Keep ONE Engine, so its transposition table survives between searches.
+        //       Start from "r1b1kb1r/pppp1ppp/5q2/4n3/3KP3/2N3PN/PPP4P/R1BQ1B1R b kq - 0 1"
+        //       (Black mates in 3). Search to depth 8, play the returned move, and
+        //       repeat until the game ends. The reported scores must count down:
+        //       "mate 3", "mate -2", "mate 2", "mate -1", "mate 1".
+        //
+        //       Then delete the two `if` lines in scoreToTT() on purpose and check
+        //       that your test goes red.
         abort("TODO: write this test");
     }
 }

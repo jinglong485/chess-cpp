@@ -196,13 +196,18 @@ class MoveGenTest {
         List<Move> captures = pseudoMoves(pos, true);
         assertFalse(captures.isEmpty());
         for (Move m : captures) {
-            boolean isCapture = pos.board[m.to()] * pos.side < 0 || m.to() == pos.ep;
+            boolean isCapture = pos.board[m.to()] * pos.side < 0
+                    || (Math.abs(pos.board[m.from()]) == PAWN && m.to() == pos.ep);
             assertTrue(isCapture || m.promo() != EMPTY, () -> moveToString(m));
         }
-        // And no capture is missing compared with the full generator.
+        // And no capture or promotion is missing compared with the full generator.
+        // (Count en passant and quiet promotions too, so this check stays correct
+        // if you swap in a position that has them.)
         int expected = 0;
         for (Move m : pseudoMoves(pos)) {
-            if (pos.board[m.to()] * pos.side < 0) expected++;
+            boolean isCapture = pos.board[m.to()] * pos.side < 0
+                    || (Math.abs(pos.board[m.from()]) == PAWN && m.to() == pos.ep);
+            if (isCapture || m.promo() != EMPTY) expected++;
         }
         assertEquals(expected, captures.size());
     }

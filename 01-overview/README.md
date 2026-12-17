@@ -125,10 +125,10 @@ mvn test -Dtest=BoardTest#squaresFileAndRank    # a single test method
 mvn test -Dgroups=slow -DexcludedGroups=        # Chapter 4's slow deep perft tests
 ```
 
-When you first run `mvn test -Dgroups=ch02`, before writing any code, given tests fail and TODO tests are reported as skipped:
+When you first run `mvn test -Dgroups=ch02`, before writing any code, most given tests fail and TODO tests are reported as skipped. (Two given tests already pass by accident: `squaresFileAndRank` only uses the helpers in `Constants.java`, and `fenRejectsUnknownPieceLetter` expects `false`, which the placeholder happens to return.)
 
 ```
-Tests run: 13, Failures: 6, Errors: 0, Skipped: 6
+Tests run: 13, Failures: 5, Errors: 0, Skipped: 6
 ```
 
 Your goal in each chapter: **0 failures, 0 errors, 0 skipped.** Earlier chapters should stay green too. Run `mvn test` now and then to be sure a change didn't break something you finished earlier.

@@ -178,6 +178,14 @@ public class Engine {
 
 Keep `Chess.orderMoves(pos, moves)` from Chapter 7: its test still uses it, and `Engine`'s private `orderMoves` calls `Chess.moveScore` just like it does.
 
+> **Watch out: one call in `think()` must change.** In Java, a method declared in a class *hides* every statically imported method with the same name, whatever its parameters. Once `Engine` has its own `orderMoves(pos, moves, ttMove, ply)`, the Chapter 7 line `orderMoves(root, moves);` in `think()` stops compiling ("method orderMoves in class Engine cannot be applied to given types"). Write the class name explicitly:
+>
+> ```java
+> Chess.orderMoves(root, moves);
+> ```
+>
+> The `orderMoves(pos, moves)` call in `quiescence` has the same problem; section 9.7 changes it to `orderMoves(pos, moves, null, ply)`.
+
 The table index is `(int) (hash & (tt.length - 1))`, the low 20 bits of the hash. That's why the size is a power of two—and in Java, masking with `tt.length - 1` guarantees a **non-negative** index, unlike `hash % tt.length` which can be negative for negative `long` hashes!
 
 ### The three kinds of score
@@ -507,7 +515,7 @@ mvn test -Dgroups=ch09
 | `sideToMoveChangesHash` | Same pieces, different side to move → different hash |
 | `castlingRightsChangeHash` | Same pieces, different castling rights → different hash |
 | `enPassantSquareChangesHash` | `1.e4 e5 2.Nf3` vs `1.Nf3 e5 2.e4`: same pieces, but only one has an en passant square |
-| `mateDistanceSurvivesTheTable` | **Open-ended:** write a test that fails if `scoreToTT`/`scoreFromTT` don't adjust mate scores. Then break them on purpose to prove the test works. |
+| `mateDistanceSurvivesTheTable` | **Open-ended:** write a test that fails if `scoreToTT`/`scoreFromTT` don't adjust mate scores. Then break them on purpose to prove the test works. The test's comment explains why the table must be reused from a *different* root. |
 
 After each feature in this chapter, run **every** chapter's tests (`mvn test`). Pruning bugs often show up as a mate test or a quiescence test going red in Chapter 7.
 
